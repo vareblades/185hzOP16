@@ -1,0 +1,235 @@
+package com.op16.rrc;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.provider.Settings;
+import de.robv.android.xposed.XposedBridge;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
+/** Работает внутри system_server. Решает, какой режим нужен прямо сейчас, и применяет его. */
+final class Engine {
+    /** Целевой индекс режима ColorOS для хуков; -1 = режим STOCK, хуки пропускают всё без изменений. */
+    static volatile int idx = -1;
+    static ClassLoader cl;
+    static volatile Object policy;                 // экземпляр OplusRefreshRatePolicyImpl (из хука)
+    private static volatile String curMode = Cfg.STOCK;
+    private static volatile Set<String> curApps = new HashSet<>();
+    private static int lastSig, lastDdic = 99;
+    private static volatile boolean wantNow;
+
+    /** Панель может сбросить D8 при смене режима/выходе из сна — пока нужен 200 Гц, проверяем и возвращаем. */
+    private static final Runnable WD = new Runnable() {
+        @Override public void run() {
+            if (!wantNow) return;
+            try {
+                android.os.PowerManager pm = (android.os.PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+                if (pm.isInteractive()) {
+                    int r = Ddic.set(true);
+                    if (r != lastDdic) recompute(0);
+                }
+            } catch (Throwable t) { XposedBridge.log("[RRC] wd: " + t); }
+            if (wantNow) h.postDelayed(this, 3000);
+        }
+    };
+
+    /** Можно ли снимать потолок ColorOS для этого пакета. */
+    static boolean allow(String pkg) {
+        return Cfg.F185.equals(curMode) || (Cfg.APP200.equals(curMode) && pkg != null && curApps.contains(pkg));
+    }
+    static final StringBuilder HOOKS = new StringBuilder();
+
+    private static Context ctx;
+    private static Handler h;
+    private static android.content.ContentResolver cr;
+    private static String fg = "";
+    private static boolean started;
+
+    static synchronized void ensure(Context c) {
+        if (started || c == null) return;
+        started = true;
+        try {
+            ctx = c;
+            cr = c.getContentResolver();
+            HandlerThread t = new HandlerThread("op16rrc");
+            t.start();
+            h = new Handler(t.getLooper());
+            ContentObserver o = new ContentObserver(h) {
+                @Override public void onChange(boolean s) { recompute(0); }
+                @Override public void onChange(boolean s, Uri u) { recompute(0); }
+            };
+            for (String k : new String[]{Cfg.K_MODE, Cfg.K_APPS, Cfg.K_SEQ})
+                cr.registerContentObserver(Settings.Secure.getUriFor(k), false, o);
+            IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            c.registerReceiver(new BroadcastReceiver() {
+                @Override public void onReceive(Context cc, Intent i) {
+                    if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) recompute(600); // даём панели проснуться
+                }
+            }, f, null, h);
+            Ddic.orig = Settings.Secure.getString(cr, Cfg.K_D8);
+            recompute(3000);
+            h.post(Engine::dump);
+            XposedBridge.log("[RRC] engine started");
+        } catch (Throwable t) {
+            XposedBridge.log("[RRC] engine start failed: " + t);
+        }
+    }
+
+    static void onForeground(String pkg) {
+        if (h == null || pkg == null || pkg.equals(fg) || pkg.equals("com.android.systemui")) return;
+        fg = pkg;
+        recompute(0);
+    }
+
+    static void recompute(long delay) {
+        if (h == null) return;
+        h.removeCallbacks(R);
+        h.postDelayed(R, delay);
+    }
+
+    private static final Runnable R = new Runnable() {
+        @Override public void run() {
+            try { doRecompute(); } catch (Throwable t) { XposedBridge.log("[RRC] recompute: " + t); }
+        }
+    };
+
+    private static String sec(String k) { return Settings.Secure.getString(cr, k); }
+    private static String sys(String k) { return Settings.System.getString(cr, k); }
+
+    private static void put(boolean secure, String k, String v) {
+        try {
+            if (v == null) {
+                cr.delete(Uri.withAppendedPath(secure ? Settings.Secure.CONTENT_URI : Settings.System.CONTENT_URI, k), null, null);
+            } else if (secure) Settings.Secure.putString(cr, k, v);
+            else Settings.System.putString(cr, k, v);
+        } catch (Throwable t) {
+            XposedBridge.log("[RRC] put " + k + ": " + t);
+        }
+    }
+
+    private static void putIfDiff(boolean secure, String k, String v) {
+        String cur = secure ? sec(k) : sys(k);
+        if (!v.equals(cur)) put(secure, k, v);
+    }
+
+    private static String enc(String s) { return s == null ? "~" : s; }
+    private static String dec(String s) { return "~".equals(s) ? null : s; }
+
+    private static void saveSnapshot() {
+        if (sec(Cfg.K_SNAP) != null) return;
+        put(true, Cfg.K_SNAP, enc(sec(Cfg.S_CHOICE)) + "|" + enc(sec(Cfg.S_CUSTOM)) + "|" + enc(sys(Cfg.S_PEAK)) + "|" + enc(sys(Cfg.S_MIN)));
+    }
+
+    private static void restoreSnapshot() {
+        String s = sec(Cfg.K_SNAP);
+        if (s == null) return;
+        String[] p = s.split("\\|", -1);
+        if (p.length == 4) {
+            put(true, Cfg.S_CHOICE, dec(p[0]));
+            put(true, Cfg.S_CUSTOM, dec(p[1]));
+            put(false, Cfg.S_PEAK, dec(p[2]));
+            put(false, Cfg.S_MIN, dec(p[3]));
+        }
+        put(true, Cfg.K_SNAP, null);
+    }
+
+    private static Object call(Object o, Class<?> k, String name, Class<?>[] types, Object... args) throws Exception {
+        java.lang.reflect.Method m = k.getDeclaredMethod(name, types);
+        m.setAccessible(true);
+        return m.invoke(o, args);
+    }
+
+    /** Перечитать таблицу без перезагрузки: mInit=false + init(Context), затем пересчёт окон. */
+    private static void reload(Set<String> apps) {
+        StringBuilder log = new StringBuilder();
+        try {
+            Class<?> k = Class.forName("com.android.server.wm.OplusRefreshRateConfigs", false, cl);
+            Object inst = call(null, k, "getInstance", new Class<?>[0]);
+            java.lang.reflect.Field fi = k.getDeclaredField("mInit"); fi.setAccessible(true); fi.setBoolean(inst, false);
+            call(inst, k, "init", new Class<?>[]{Context.class}, ctx);
+            log.append("reload: init OK\n");
+            Object pol = policy;
+            if (pol != null) {
+                try { call(pol, pol.getClass(), "checkWindowRefreshRateChange", new Class<?>[0]); log.append("policy.checkWindowRefreshRateChange OK\n"); }
+                catch (Throwable t) { log.append("policy refresh: ").append(t).append('\n'); }
+            } else log.append("policy instance unknown\n");
+            for (String p : apps) {
+                if (p.isEmpty()) continue;
+                try {
+                    Object it = call(inst, k, "findPolicyItem", new Class<?>[]{String.class, String.class, boolean.class}, p, null, false);
+                    log.append(p).append(" -> ").append(it);
+                    if (it != null) for (java.lang.reflect.Field f : it.getClass().getDeclaredFields()) { f.setAccessible(true); log.append(' ').append(f.getName()).append('=').append(f.get(it)); }
+                    log.append('\n');
+                } catch (Throwable t) { log.append(p).append(" item: ").append(t).append('\n'); }
+            }
+        } catch (Throwable t) { log.append("reload ERR ").append(t).append('\n'); }
+        try { java.io.FileOutputStream o = new java.io.FileOutputStream("/data/system/op16rrc_reload.txt"); o.write(log.toString().getBytes("UTF-8")); o.close(); } catch (Throwable ignored) {}
+        XposedBridge.log("[RRC] " + log);
+    }
+
+    private static void dump() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (String n : new String[]{"OplusRefreshRateConfigs", "OplusRefreshRatePolicyImpl", "OplusRefreshRateUtils", "OplusRefreshRateCore"}) {
+                try {
+                    Class<?> k = Class.forName("com.android.server.wm." + n, false, cl);
+                    sb.append("# ").append(n).append('\n');
+                    for (java.lang.reflect.Field f : k.getDeclaredFields()) sb.append("F ").append(f.getType().getSimpleName()).append(' ').append(f.getName()).append('\n');
+                    for (java.lang.reflect.Method m : k.getDeclaredMethods()) {
+                        sb.append("M ").append(m.getReturnType().getSimpleName()).append(' ').append(m.getName()).append('(');
+                        for (Class<?> p : m.getParameterTypes()) sb.append(p.getSimpleName()).append(',');
+                        sb.append(")\n");
+                    }
+                } catch (Throwable t) { sb.append("# ").append(n).append(" ERR ").append(t).append('\n'); }
+            }
+            java.io.FileOutputStream o = new java.io.FileOutputStream("/data/system/op16rrc_dump.txt");
+            o.write(sb.toString().getBytes("UTF-8")); o.close();
+        } catch (Throwable t) { XposedBridge.log("[RRC] dump: " + t); }
+    }
+
+    private static void doRecompute() {
+        restoreSnapshot();   // убрать следы v1 (глобальные настройки), если остались
+        String mode = sec(Cfg.K_MODE);
+        if (mode == null) mode = Cfg.STOCK;
+        String appsS = sec(Cfg.K_APPS);
+        Set<String> apps = new HashSet<>(Arrays.asList((appsS == null ? "" : appsS).split(",")));
+        String seq = sec(Cfg.K_SEQ);
+        if (seq == null) seq = "0";
+        int ddic, target = -1;
+        String note = "";
+        if (Cfg.STOCK.equals(mode)) {
+            ddic = Ddic.set(false);
+            wantNow = false;
+            if (ddic == 0) put(true, Cfg.K_D8, null); else note = "DDIC не откатился: " + Ddic.err;
+        } else {
+            boolean want200 = Cfg.APP200.equals(mode) && apps.contains(fg);
+            target = (Cfg.F185.equals(mode) || want200) ? 185 : 120;
+            ddic = Ddic.set(want200);
+            wantNow = want200;
+            h.removeCallbacks(WD);
+            if (want200) h.postDelayed(WD, 3000);
+            if (Ddic.orig != null) put(true, Cfg.K_D8, Ddic.orig); else if (!want200) put(true, Cfg.K_D8, null);
+            if (want200 && ddic != 1) note = "200 Гц не включён (будет 185): " + Ddic.err;
+        }
+        curMode = mode; curApps = apps; lastDdic = ddic;
+        int tbl = 0;
+        try {
+            String x = Ddic.rd(Table.TARGET);
+            tbl = x.contains(Table.MARK) ? 1 : 0;
+            int sig = x.hashCode();
+            if (sig != lastSig) { lastSig = sig; reload(apps); }   // таблица изменилась — заставить ColorOS перечитать
+        } catch (Throwable ignored) {}
+        String st = seq + "|" + mode + "|" + fg + "|" + target + "|" + ddic + "|" + note.replace('|', '/') + "|" + HOOKS + "|" + System.currentTimeMillis() + "|" + tbl;
+        put(true, Cfg.K_STATUS, st);
+    }
+
+    private Engine() {}
+}
