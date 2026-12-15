@@ -16,7 +16,7 @@ final class Ddic {
     static final String REG = "/sys/kernel/oplus_display/write_panel_reg";
     static final String ID = "/sys/kernel/oplus_display/panel_id";
     static final String HZ200 = "00 dd 00 10 24";
-    static final String STOCK = "00 ee 00 10 24 1a 15";
+    static final String STOCK = "5a a5 4f 10 24 1a 15"; // штатное значение, снятое с панели пользователя (OP16)
     static volatile String orig;   // исходные 7 байт D8, пока 200 включён
     static volatile String err = "";
     private static Boolean sup;
@@ -74,8 +74,9 @@ final class Ddic {
             try {
                 wr(REG, "ff 5a a5 22\n");
                 String cur = readD8();
-                boolean known = cur.startsWith("00 ee 00 10 24") || cur.startsWith("00 dd 00 10 24")
-                        || cur.startsWith("00 dc 00 10 24") || cur.startsWith("00 de 00 10 24");
+                String h3 = cur.length() >= 8 ? cur.substring(0, 8) : cur;
+                boolean known = cur.endsWith("10 24 1a 15") && (h3.equals("5a a5 4f") || h3.equals("00 ee 00")
+                        || h3.equals("00 dd 00") || h3.equals("00 dc 00") || h3.equals("00 de 00"));
                 if (!known) { err = "неожиданное значение D8='" + cur + "' — запись отменена"; return -2; }
                 boolean is200 = cur.startsWith(HZ200);
                 if (on) {
