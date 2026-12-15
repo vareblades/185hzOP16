@@ -282,7 +282,7 @@ public class MainActivity extends Activity {
                 String fg = labels.containsKey(st.fg) ? labels.get(st.fg) : st.fg;
                 sb.append("Сейчас: ").append(fg).append(" → ").append(st.idx).append(" Гц\n");
             }
-            if (cur.equals(Cfg.APP200)) sb.append("Разгон панели 200 Гц: ").append(st.ddic == 1 ? "включён" : st.ddic == 0 ? "выключен" : "недоступен").append('\n');
+            if (cur.equals(Cfg.APP200)) sb.append("Разгон панели 200 Гц: ").append(st.ddic == 1 ? "включён" : (st.ddic == 0 || !sel.contains(st.fg)) ? "выключен" : "недоступен").append('\n');
             sb.append("Таблица ColorOS: ").append(st.tbl == 1 ? "подключена" : "не подключена").append('\n');
         } else {
             sb.append("Используются стандартные настройки ColorOS.\n");

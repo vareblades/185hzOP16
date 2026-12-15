@@ -99,7 +99,8 @@ public class Hook implements IXposedHookLoadPackage {
         hook(pol, "adjustRefreshForDefaultMax", new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam m) {
                 try {
-                    if (m.args.length >= 2 && m.args[0] instanceof Integer && m.args[1] instanceof String && Engine.allow((String) m.args[1]))
+                    // второй аргумент — причина ограничения ("limit winOverride" и т.п.), а не пакет; пакет берём с переднего плана
+                    if (m.args.length >= 1 && m.args[0] instanceof Integer && Engine.allow(Engine.fgPkg()))
                         m.setResult(m.args[0]);
                 } catch (Throwable ignored) {}
             }

@@ -235,6 +235,7 @@ final class Engine {
             h.removeCallbacks(WD);
             if (want200) h.postDelayed(WD, 3000);
             if (Ddic.orig != null) put(true, Cfg.K_D8, Ddic.orig); else if (!want200) put(true, Cfg.K_D8, null);
+            if (!want200 && ddic == -2 && Ddic.orig != null) recompute(2000);   // панель не была готова вернуть D8 — повторить
             if (want200 && ddic != 1) note = "200 Гц не включён (будет 185): " + Ddic.err;
         }
         curMode = mode; curApps = apps; lastDdic = ddic;
