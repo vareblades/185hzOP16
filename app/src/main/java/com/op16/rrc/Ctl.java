@@ -175,8 +175,8 @@ final class Ctl {
     static List<String> list(Set<String> s) { return new ArrayList<>(s); }
 
     static String dump() {
-        boolean ok = su("cp /data/system/op16rrc_dump.txt /sdcard/Download/rrc_dump.txt; cp /data/system/op16rrc_reload.txt /sdcard/Download/rrc_reload.txt");
-        return ok ? "Дамп классов ColorOS сохранён: Download/rrc_dump.txt и rrc_reload.txt (пришлите rrc_reload.txt)." : "Дампа нет: модуль ещё не создал его (перезагрузка после установки).";
+        boolean ok = su("cp /data/system/op16rrc_dump.txt /sdcard/Download/rrc_dump.txt; cp /data/system/op16rrc_reload.txt /sdcard/Download/rrc_reload.txt; cp /data/system/op16rrc_trace.txt /sdcard/Download/rrc_trace.txt");
+        return ok ? "Дамп классов ColorOS сохранён: Download/rrc_dump.txt и rrc_reload.txt, rrc_trace.txt (пришлите trace)." : "Дампа нет: модуль ещё не создал его (перезагрузка после установки).";
     }
 
     private Ctl() {}

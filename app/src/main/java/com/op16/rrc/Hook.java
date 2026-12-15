@@ -41,6 +41,47 @@ public class Hook implements IXposedHookLoadPackage {
         } catch (Throwable t) { XposedBridge.log("[RRC] hook " + tag + ": " + t); }
     }
 
+    private static void hookQuiet(Class<?> c, String method, XC_MethodHook cb) {
+        if (c == null) return;
+        try { XposedBridge.hookAllMethods(c, method, cb); } catch (Throwable ignored) {}
+    }
+
+    private static String fmt(Object o) {
+        if (o == null) return "null";
+        if (o instanceof Number || o instanceof Boolean || o instanceof String) { String s = String.valueOf(o); return s.length() > 60 ? s.substring(0, 60) : s; }
+        return o.getClass().getSimpleName();
+    }
+
+    private static final class Trace extends XC_MethodHook {
+        private final String n;
+        Trace(String n) { this.n = n; }
+        @Override protected void afterHookedMethod(MethodHookParam m) {
+            try {
+                String fg = Engine.fgPkg();
+                if (!Engine.allow(fg)) return;
+                StringBuilder sb = new StringBuilder(fg).append(' ').append(n).append('(');
+                if (m.args != null) for (Object a : m.args) sb.append(fmt(a)).append(',');
+                sb.append(")=").append(fmt(m.getResult()));
+                Engine.trace(sb.toString());
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** id режима с максимальной частотой при том же разрешении, что у текущего режима дисплея. */
+    private static int maxModeId(Object di) throws Exception {
+        Object[] modes = (Object[]) di.getClass().getField("supportedModes").get(di);
+        int curId = di.getClass().getField("modeId").getInt(di);
+        android.view.Display.Mode cur = null;
+        for (Object o : modes) if (((android.view.Display.Mode) o).getModeId() == curId) cur = (android.view.Display.Mode) o;
+        if (cur == null) return -1;
+        android.view.Display.Mode best = cur;
+        for (Object o : modes) {
+            android.view.Display.Mode x = (android.view.Display.Mode) o;
+            if (x.getPhysicalWidth() == cur.getPhysicalWidth() && x.getPhysicalHeight() == cur.getPhysicalHeight() && x.getRefreshRate() > best.getRefreshRate()) best = x;
+        }
+        return best.getModeId();
+    }
+
     private void hookPolicy(ClassLoader cl) {
         Class<?> pol = XposedHelpers.findClassIfExists(POLICY, cl);
 
@@ -63,6 +104,26 @@ public class Hook implements IXposedHookLoadPackage {
                 } catch (Throwable ignored) {}
             }
         }, "dmax");
+
+        // Приложение само просит конкретный режим экрана (напр. игра просит 120): для выбранных пакетов подменяем на самый частый режим того же разрешения.
+        hook(pol, "getWindowPreferredModeId", new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam m) {
+                try {
+                    if (!Engine.allow(Engine.fgPkg()) || m.args.length < 2 || !(m.getResult() instanceof Integer)) return;
+                    if (((Integer) m.getResult()) <= 0) return;      // приложение режим не просило — не трогаем
+                    int best = maxModeId(m.args[1]);
+                    if (best > 0) m.setResult(best);
+                } catch (Throwable ignored) {}
+            }
+        }, "wpm");
+
+        String[] tr = {"getWindowPreferredModeId", "getPreferredModeId", "getPreferredModeIdInternal", "getPreferredMaxRefreshRate",
+                "getPreferredMinRefreshRate", "getPkgRefreshRateId", "requestGameRefreshRate", "applyPreferredMode", "setVendorPreferredRefreshRate",
+                "adjustRefreshRateId", "getFinalDisplayRefreshRateId", "overrideWindowRefreshRate", "requestRefreshRate", "setDynamicFrameRate",
+                "setPreferredDisplayMode", "adjustRefreshForDefaultMax"};
+        for (String n : tr) hookQuiet(pol, n, new Trace(n));
+        hookQuiet(XposedHelpers.findClassIfExists("com.android.server.wm.OplusRefreshRateCore", cl), "getFinalDisplayModeIdLocked", new Trace("coreFinalModeId"));
+        hookQuiet(XposedHelpers.findClassIfExists("com.android.server.wm.OplusRefreshRateCore", cl), "updateVoteLocked", new Trace("coreVote"));
 
         // Для высоких частот не даём политике опустить выбор ниже заданного (кроме камеры).
         hook(XposedHelpers.findClassIfExists(POLICY + "$PickRefreshRateData", cl), "getPickPreferredId", new XC_MethodHook() {

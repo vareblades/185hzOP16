@@ -22,6 +22,24 @@ final class Engine {
     static volatile Object policy;                 // экземпляр OplusRefreshRatePolicyImpl (из хука)
     private static volatile String curMode = Cfg.STOCK;
     private static volatile Set<String> curApps = new HashSet<>();
+    static String fgPkg() { return fg; }
+
+    private static final java.util.ArrayDeque<String> TR = new java.util.ArrayDeque<>();
+    private static volatile boolean trScheduled;
+
+    /** Трассировка вызовов политики ColorOS, пока на экране разрешённое приложение (для диагностики). */
+    static void trace(String s) {
+        synchronized (TR) { TR.add((System.currentTimeMillis() % 100000) + " " + s); while (TR.size() > 300) TR.poll(); }
+        if (h != null && !trScheduled) { trScheduled = true; h.postDelayed(Engine::flushTrace, 1500); }
+    }
+
+    private static void flushTrace() {
+        trScheduled = false;
+        StringBuilder sb = new StringBuilder();
+        synchronized (TR) { for (String l : TR) sb.append(l).append('\n'); }
+        try { java.io.FileOutputStream o = new java.io.FileOutputStream("/data/system/op16rrc_trace.txt"); o.write(sb.toString().getBytes("UTF-8")); o.close(); } catch (Throwable ignored) {}
+    }
+
     private static int lastSig, lastDdic = 99;
     private static volatile boolean wantNow;
 
