@@ -9,6 +9,16 @@ final class Cfg {
     static final String K_SNAP = "op16rrc_snap";     // снимок исходных настроек для отката
     static final String K_D8 = "op16rrc_d8orig";     // исходное значение регистра D8 (пока включён DDIC 200)
 
+    static final String K_HZ = "op16rrc_hz";         // целевая частота в выбранных приложениях, 30..200
+
+    /** Реальные режимы панели: 30 Гц и промежуточные значения невозможны — берётся ближайший (при равенстве — больший). */
+    static final int[] MODES = {60, 90, 120, 165, 185, 200};
+    static int eff(int hz) {
+        int best = 60, bd = 9999;
+        for (int m : MODES) { int d = Math.abs(m - hz); if (d <= bd) { bd = d; best = m; } }
+        return hz <= 60 ? 60 : best;
+    }
+
     static final String STOCK = "stock", F185 = "f185", APP200 = "app200";
 
     // индексы режимов ColorOS (из OP16HzUnlock: hzToRateIndexFallback)

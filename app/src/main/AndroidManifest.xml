@@ -5,7 +5,7 @@
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
     </queries>
     <application android:label="Refresh Rate Controller" android:icon="@android:drawable/ic_menu_rotate"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight" android:allowBackup="false">
+        android:theme="@style/AppTheme" android:allowBackup="false">
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription" android:value="STOCK / 185 Гц / 200 Гц по приложениям (OnePlus 16, ColorOS)" />
         <meta-data android:name="xposedminversion" android:value="93" />

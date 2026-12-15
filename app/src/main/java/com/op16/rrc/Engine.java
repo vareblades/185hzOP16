@@ -62,6 +62,9 @@ final class Engine {
     static boolean allow(String pkg) {
         return Cfg.F185.equals(curMode) || (Cfg.APP200.equals(curMode) && pkg != null && curApps.contains(pkg));
     }
+    static volatile int effHz = 200;
+    /** Целевая частота для окна выбранного приложения: 999 = максимум панели (185/200), иначе ближайший режим. */
+    static int modeHz() { return Cfg.F185.equals(curMode) || effHz >= 200 ? 999 : effHz; }
     static final StringBuilder HOOKS = new StringBuilder();
 
     private static Context ctx;
@@ -83,7 +86,7 @@ final class Engine {
                 @Override public void onChange(boolean s) { recompute(0); }
                 @Override public void onChange(boolean s, Uri u) { recompute(0); }
             };
-            for (String k : new String[]{Cfg.K_MODE, Cfg.K_APPS, Cfg.K_SEQ})
+            for (String k : new String[]{Cfg.K_MODE, Cfg.K_APPS, Cfg.K_SEQ, Cfg.K_HZ})
                 cr.registerContentObserver(Settings.Secure.getUriFor(k), false, o);
             IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
             f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -228,8 +231,12 @@ final class Engine {
             wantNow = false;
             if (ddic == 0) put(true, Cfg.K_D8, null); else note = "DDIC не откатился: " + Ddic.err;
         } else {
-            boolean want200 = Cfg.APP200.equals(mode) && apps.contains(fg);
-            target = (Cfg.F185.equals(mode) || want200) ? 185 : 120;
+            int hv = 200;
+            try { hv = Integer.parseInt(sec(Cfg.K_HZ)); } catch (Throwable ignored) {}
+            effHz = Cfg.eff(hv);
+            boolean selFg = Cfg.APP200.equals(mode) && apps.contains(fg);
+            boolean want200 = selFg && effHz >= 200;
+            target = Cfg.F185.equals(mode) ? 185 : selFg ? Math.min(effHz, 185) : 120;
             ddic = Ddic.set(want200);
             wantNow = want200;
             h.removeCallbacks(WD);

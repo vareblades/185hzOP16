@@ -32,10 +32,12 @@ final class Table {
     private static final Pattern PKG = Pattern.compile("\\bpackage=\"([^\"]+)\"");
     private static final Pattern RID = Pattern.compile("\\brateId=\"([0-9-]+)\"");
 
-    private static String conv(String rid, String pkg, boolean f185, Set<String> sel, Set<String> seen) {
+    private static String code(int e) { return e == 60 ? "2" : e == 90 ? "1" : e == 120 ? "3" : e == 165 ? "7" : "8"; }
+
+    private static String conv(String rid, String pkg, boolean f185, Set<String> sel, Set<String> seen, String code) {
         String[] p = rid.split("-");
         StringBuilder b = new StringBuilder();
-        if (!f185 && sel.contains(pkg)) { seen.add(pkg); return same(Math.max(p.length, 5), "8"); }
+        if (!f185 && sel.contains(pkg)) { seen.add(pkg); return same(Math.max(p.length, 5), code); }
         for (int i = 0; i < p.length; i++) {
             if (i > 0) b.append('-');
             String v = p[i];
@@ -45,7 +47,8 @@ final class Table {
         return b.toString();
     }
 
-    static String patch(String xml, String mode, Set<String> sel) {
+    static String patch(String xml, String mode, Set<String> sel, int hz) {
+        String code = code(Cfg.eff(hz));
         boolean f185 = Cfg.F185.equals(mode);
         Set<String> seen = new HashSet<>();
         Matcher d = DEF.matcher(xml);
@@ -58,14 +61,14 @@ final class Table {
             String tag = m.group();
             Matcher pk = PKG.matcher(tag), rd = RID.matcher(tag);
             if (pk.find() && rd.find()) {
-                String nr = conv(rd.group(1), pk.group(1), f185, sel, seen);
+                String nr = conv(rd.group(1), pk.group(1), f185, sel, seen, code);
                 tag = tag.substring(0, rd.start(1)) + nr + tag.substring(rd.end(1));
             }
             m.appendReplacement(out, Matcher.quoteReplacement(tag));
         }
         m.appendTail(out);
         StringBuilder add = new StringBuilder("  " + MARK + "\n");
-        if (!f185) for (String s : sel) if (!s.isEmpty() && !seen.contains(s)) add.append("  <item package=\"").append(s).append("\" rateId=\"8-8-8-8-8\"/>\n");
+        if (!f185) for (String s : sel) if (!s.isEmpty() && !seen.contains(s)) add.append("  <item package=\"").append(s).append("\" rateId=\"" + same(5, code) + "\"/>\n");
         String r = out.toString();
         int i = r.lastIndexOf("</refresh_rate_config>");
         return i < 0 ? r : r.substring(0, i) + add + r.substring(i);
@@ -81,7 +84,7 @@ final class Table {
             return "Нет root или не удалось сохранить оригинал таблицы.";
         String orig = Ctl.suOut("cat " + DIR + "/orig.xml", 10000);
         if (orig == null || !orig.contains("<refresh_rate_config")) return "Не удалось прочитать оригинал таблицы.";
-        String x = patch(orig, mode, new HashSet<>(apps));
+        String x = patch(orig, mode, new HashSet<>(apps), Ctl.hz(c));
         try {
             File f = new File(c.getCacheDir(), "new.xml");
             try (FileOutputStream o = new FileOutputStream(f)) { o.write(x.getBytes("UTF-8")); }

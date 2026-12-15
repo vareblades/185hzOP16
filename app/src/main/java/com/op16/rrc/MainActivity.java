@@ -3,9 +3,10 @@ package com.op16.rrc;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -18,18 +19,24 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ProgressBar;
-import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.DynamicColors;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.slider.Slider;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,27 +44,36 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/** Интерфейс в стиле Material 3 (динамические цвета Material You на Android 12+). */
 public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private SharedPreferences pr;
-    private int cBg, cCard, cText, cSub, cAccent, cOk, cWarn, cErr, cLine;
+
+    private int cBg, cCard, cOn, cOnVar, cPrim, cOnPrim, cPrimC, cOnPrimC, cSecC, cOnSecC, cErr, cOnErr, cErrC, cOnErrC, cTerC, cOnTerC, cHigh;
 
     private String cur = Cfg.STOCK, last = Cfg.APP200;
-    private boolean busy, lastOk = true, resumed;
+    private boolean busy, lastOk = true, resumed, syncing;
+    private int hz = 200;
     private String lastMsg = "";
     private Set<String> sel = new LinkedHashSet<>();
+    private final Set<String> games = new HashSet<>();
     private final List<String[]> all = new ArrayList<>(), shown = new ArrayList<>();
     private final Map<String, Drawable> icons = new HashMap<>();
     private final Map<String, String> labels = new HashMap<>();
 
-    private TextView pill, status, counter, diag;
-    private ProgressBar prog;
-    private Button startBtn, seg185, seg200;
+    private TextView pill, status, counter, diag, hzText, hzSub;
+    private LinearProgressIndicator prog;
+    private MaterialButton startBtn, b185, b200, bAll, bNone, bGames, bChk, bDump;
+    private MaterialButtonToggleGroup grp;
+    private Slider slider;
+    private MaterialCardView hzCard;
     private Adapter adapter;
     private String query = "";
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private int col(int attr, int def) { return MaterialColors.getColor(this, attr, def); }
 
     private GradientDrawable rr(int color, int radiusDp) {
         GradientDrawable g = new GradientDrawable();
@@ -72,32 +88,50 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    private LinearLayout card() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(rr(cCard, 20));
-        l.setPadding(dp(16), dp(14), dp(16), dp(14));
+    /** Карточка MD3 (filled, радиус 28dp); возвращает внутренний контейнер. */
+    private LinearLayout card(LinearLayout parent, MaterialCardView[] holder) {
+        MaterialCardView c = new MaterialCardView(this);
+        c.setRadius(dp(28)); c.setCardElevation(0); c.setStrokeWidth(0);
+        c.setCardBackgroundColor(cCard);
+        LinearLayout in = new LinearLayout(this);
+        in.setOrientation(LinearLayout.VERTICAL);
+        in.setPadding(dp(20), dp(18), dp(20), dp(18));
+        c.addView(in, new ViewGroup.LayoutParams(-1, -2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(10);
-        l.setLayoutParams(lp);
-        return l;
+        lp.topMargin = dp(12);
+        parent.addView(c, lp);
+        if (holder != null) holder[0] = c;
+        return in;
     }
 
-    private Button btn(String t, int bg, int fg) {
-        Button b = new Button(this);
-        b.setText(t); b.setAllCaps(false); b.setTextColor(fg); b.setTextSize(14);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setBackground(rr(bg, 14));
-        b.setStateListAnimator(null);
+    private MaterialButton tonal(String t) {
+        MaterialButton b = new MaterialButton(this);
+        b.setText(t); b.setAllCaps(false);
+        b.setBackgroundTintList(ColorStateList.valueOf(cSecC));
+        b.setTextColor(cOnSecC);
         return b;
     }
 
-    @Override protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        cBg = dark ? 0xFF0E1013 : 0xFFF2F3F7; cCard = dark ? 0xFF1B1E24 : 0xFFFFFFFF;
-        cText = dark ? 0xFFE8EAED : 0xFF14161A; cSub = dark ? 0xFF9AA0A6 : 0xFF5F6368;
-        cAccent = 0xFF3D7BFF; cOk = 0xFF22B455; cWarn = 0xFFF0A020; cErr = 0xFFE5484D; cLine = dark ? 0xFF2A2E36 : 0xFFE3E5EA;
+    @Override protected void onCreate(Bundle bundle) {
+        DynamicColors.applyToActivityIfAvailable(this);
+        super.onCreate(bundle);
+        cBg = col(com.google.android.material.R.attr.colorSurface, 0xFF111318);
+        cCard = col(com.google.android.material.R.attr.colorSurfaceContainer, 0xFF1D2024);
+        cHigh = col(com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFF2E3036);
+        cOn = col(com.google.android.material.R.attr.colorOnSurface, 0xFFE2E2E9);
+        cOnVar = col(com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFFC4C6D0);
+        cPrim = col(com.google.android.material.R.attr.colorPrimary, 0xFFAAC7FF);
+        cOnPrim = col(com.google.android.material.R.attr.colorOnPrimary, 0xFF0A305F);
+        cPrimC = col(com.google.android.material.R.attr.colorPrimaryContainer, 0xFF284777);
+        cOnPrimC = col(com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFFD6E3FF);
+        cSecC = col(com.google.android.material.R.attr.colorSecondaryContainer, 0xFF3E4759);
+        cOnSecC = col(com.google.android.material.R.attr.colorOnSecondaryContainer, 0xFFDAE2F9);
+        cErr = col(com.google.android.material.R.attr.colorError, 0xFFFFB4AB);
+        cOnErr = col(com.google.android.material.R.attr.colorOnError, 0xFF690005);
+        cErrC = col(com.google.android.material.R.attr.colorErrorContainer, 0xFF93000A);
+        cOnErrC = col(com.google.android.material.R.attr.colorOnErrorContainer, 0xFFFFDAD6);
+        cTerC = col(com.google.android.material.R.attr.colorTertiaryContainer, 0xFF583E5B);
+        cOnTerC = col(com.google.android.material.R.attr.colorOnTertiaryContainer, 0xFFFBD7FC);
         pr = getSharedPreferences("rrc", MODE_PRIVATE);
         last = pr.getString("last", Cfg.APP200);
 
@@ -105,97 +139,137 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(cBg);
         root.setOnApplyWindowInsetsListener((v, i) -> {
-            v.setPadding(dp(16), i.getSystemWindowInsetTop() + dp(12), dp(16), i.getSystemWindowInsetBottom() + dp(8));
+            v.setPadding(dp(16), i.getSystemWindowInsetTop() + dp(8), dp(16), i.getSystemWindowInsetBottom());
             return i;
         });
 
-        root.addView(tv("Частота экрана", 24, cText, true));
-        root.addView(tv("OnePlus 16 · ColorOS 17 · LSPosed", 12, cSub, false));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        TextView title = tv("Частота экрана", 30, cOn, false);
+        title.setPadding(dp(4), dp(16), 0, 0);
+        head.addView(title);
+        TextView sub = tv("OnePlus 16 · ColorOS 17 · LSPosed", 13, cOnVar, false);
+        sub.setPadding(dp(4), dp(2), 0, dp(4));
+        head.addView(sub);
 
         // --- статус + старт/стоп
-        LinearLayout st = card();
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        pill = tv("", 12, 0xFFFFFFFF, true);
-        pill.setPadding(dp(12), dp(5), dp(12), dp(5));
-        top.addView(pill);
-        prog = new ProgressBar(this);
+        LinearLayout st = card(head, null);
+        pill = tv("", 12, cOnPrimC, true);
+        pill.setPadding(dp(14), dp(6), dp(14), dp(6));
+        st.addView(pill, new LinearLayout.LayoutParams(-2, -2));
+        prog = new LinearProgressIndicator(this);
         prog.setIndeterminate(true);
-        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(22), dp(22));
-        pp.leftMargin = dp(10);
-        top.addView(prog, pp);
-        st.addView(top);
-        status = tv("", 13, cText, false);
-        status.setPadding(0, dp(10), 0, dp(10));
-        status.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams pgp = new LinearLayout.LayoutParams(-1, -2);
+        pgp.topMargin = dp(12);
+        st.addView(prog, pgp);
+        status = tv("", 13, cOn, false);
+        status.setPadding(0, dp(12), 0, dp(12));
+        status.setLineSpacing(0, 1.2f);
         st.addView(status);
-        startBtn = btn("", cAccent, 0xFFFFFFFF);
+        startBtn = new MaterialButton(this);
+        startBtn.setAllCaps(false); startBtn.setTextSize(16);
         startBtn.setOnClickListener(v -> apply(cur.equals(Cfg.STOCK) ? last : Cfg.STOCK));
-        st.addView(startBtn, new LinearLayout.LayoutParams(-1, dp(52)));
+        st.addView(startBtn, new LinearLayout.LayoutParams(-1, dp(56)));
         LinearLayout tools = new LinearLayout(this);
-        Button chk = btn("Проверка", cLine, cText), dmp = btn("Дамп", cLine, cText);
-        chk.setOnClickListener(v -> { diag.setVisibility(View.VISIBLE); diag.setText("Проверка…");
+        bChk = tonal("Проверка"); bDump = tonal("Дамп");
+        bChk.setOnClickListener(v -> { diag.setVisibility(View.VISIBLE); diag.setText("Проверка…");
             io.execute(() -> { String d = Ctl.dumpsys(); ui.post(() -> diag.setText(d)); }); });
-        dmp.setOnClickListener(v -> io.execute(() -> { String d = Ctl.dump(); ui.post(() -> { diag.setVisibility(View.VISIBLE); diag.setText(d); }); }));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, dp(42), 1);
+        bDump.setOnClickListener(v -> io.execute(() -> { String d = Ctl.dump(); ui.post(() -> { diag.setVisibility(View.VISIBLE); diag.setText(d); }); }));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, dp(48), 1);
         tp.topMargin = dp(8); tp.rightMargin = dp(4);
-        LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(0, dp(42), 1);
+        LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(0, dp(48), 1);
         tp2.topMargin = dp(8); tp2.leftMargin = dp(4);
-        tools.addView(chk, tp); tools.addView(dmp, tp2);
+        tools.addView(bChk, tp); tools.addView(bDump, tp2);
         st.addView(tools);
-        diag = tv("", 10, cSub, false);
+        diag = tv("", 10, cOnVar, false);
         diag.setTypeface(Typeface.MONOSPACE);
         diag.setVisibility(View.GONE);
         diag.setMaxLines(12);
         st.addView(diag);
-        root.addView(st);
 
         // --- режим
-        LinearLayout md = card();
-        md.addView(tv("Режим работы", 13, cSub, true));
-        LinearLayout seg = new LinearLayout(this);
-        seg.setBackground(rr(cLine, 14));
-        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
-        seg185 = btn("185 Гц везде", 0, cText);
-        seg200 = btn("200 Гц по приложениям", 0, cText);
-        seg185.setOnClickListener(v -> pick(Cfg.F185));
-        seg200.setOnClickListener(v -> pick(Cfg.APP200));
-        seg.addView(seg185, new LinearLayout.LayoutParams(0, dp(44), 1));
-        seg.addView(seg200, new LinearLayout.LayoutParams(0, dp(44), 1.3f));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.topMargin = dp(8);
-        md.addView(seg, sp);
-        md.addView(tv("Остальные приложения в режиме 200 Гц работают на 120 Гц с адаптивной частотой.", 11, cSub, false));
-        root.addView(md);
+        LinearLayout md = card(head, null);
+        md.addView(tv("Режим работы", 14, cOnVar, true));
+        grp = new MaterialButtonToggleGroup(this);
+        grp.setSingleSelection(true); grp.setSelectionRequired(true);
+        b185 = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        b200 = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        b185.setText("185 Гц везде"); b200.setText("Свои Гц по приложениям");
+        b185.setAllCaps(false); b200.setAllCaps(false);
+        b185.setId(View.generateViewId()); b200.setId(View.generateViewId());
+        grp.addView(b185, new LinearLayout.LayoutParams(0, dp(48), 1));
+        grp.addView(b200, new LinearLayout.LayoutParams(0, dp(48), 1.3f));
+        grp.check(last.equals(Cfg.F185) ? b185.getId() : b200.getId());
+        grp.addOnButtonCheckedListener((g, id, checked) -> { if (checked && !syncing) pick(id == b185.getId() ? Cfg.F185 : Cfg.APP200); });
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2);
+        gp.topMargin = dp(10); gp.bottomMargin = dp(8);
+        md.addView(grp, gp);
+        md.addView(tv("Остальные приложения работают на 120 Гц с адаптивной частотой.", 12, cOnVar, false));
 
-        // --- приложения
-        LinearLayout ap = card();
+        // --- ползунок частоты
+        MaterialCardView[] hold = new MaterialCardView[1];
+        LinearLayout hc = card(head, hold);
+        hzCard = hold[0];
+        hc.addView(tv("Частота в выбранных приложениях", 14, cOnVar, true));
+        hzText = tv("", 40, cPrim, false);
+        hzText.setPadding(0, dp(4), 0, 0);
+        hc.addView(hzText);
+        hzSub = tv("", 12, cOnVar, false);
+        hc.addView(hzSub);
+        slider = new Slider(this);
+        slider.setValueFrom(30); slider.setValueTo(200); slider.setStepSize(1); slider.setValue(hz);
+        slider.setLabelFormatter(v -> ((int) v) + " Гц");
+        slider.addOnChangeListener((s, v, user) -> { hz = (int) v; updHz(); });
+        slider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override public void onStartTrackingTouch(Slider s) {}
+            @Override public void onStopTrackingTouch(Slider s) { commitHz(); }
+        });
+        hc.addView(slider, new LinearLayout.LayoutParams(-1, -2));
+        hc.addView(tv("Панель умеет только 60 / 90 / 120 / 165 / 185 Гц, выше 185 — разгон до 200 Гц. Промежуточные значения округляются до ближайшего режима.", 11, cOnVar, false));
+
+        // --- приложения: заголовок списка
+        LinearLayout ap = card(head, null);
         LinearLayout hd = new LinearLayout(this);
         hd.setGravity(Gravity.CENTER_VERTICAL);
-        TextView h1 = tv("Приложения для 200 Гц", 13, cSub, true);
-        hd.addView(h1, new LinearLayout.LayoutParams(0, -2, 1));
-        counter = tv("", 12, cAccent, true);
+        hd.addView(tv("Приложения", 14, cOnVar, true), new LinearLayout.LayoutParams(0, -2, 1));
+        counter = tv("", 13, cPrim, true);
         hd.addView(counter);
         ap.addView(hd);
-        EditText search = new EditText(this);
-        search.setHint("Поиск приложения"); search.setSingleLine();
-        search.setTextColor(cText); search.setHintTextColor(cSub); search.setTextSize(14);
+        LinearLayout sb = new LinearLayout(this);
+        bAll = tonal("Все"); bNone = tonal("Снять"); bGames = tonal("Игры");
+        bAll.setOnClickListener(v -> { Set<String> n = new LinkedHashSet<>(); for (String[] a : all) n.add(a[0]); setSel(n); });
+        bNone.setOnClickListener(v -> setSel(new LinkedHashSet<>()));
+        bGames.setOnClickListener(v -> { Set<String> n = new LinkedHashSet<>(sel); n.addAll(games); setSel(n); });
+        for (MaterialButton b : new MaterialButton[]{bAll, bNone, bGames}) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(44), 1);
+            p.topMargin = dp(10); p.rightMargin = dp(3); p.leftMargin = dp(3);
+            b.setPadding(dp(4), 0, dp(4), 0);
+            sb.addView(b, p);
+        }
+        ap.addView(sb);
+        TextInputLayout til = new TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle);
+        til.setHint("Поиск приложения");
+        TextInputEditText search = new TextInputEditText(til.getContext());
+        search.setSingleLine();
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b2, int c) {}
             public void onTextChanged(CharSequence s, int a, int b2, int c) { query = s.toString().toLowerCase(); filter(); }
             public void afterTextChanged(Editable s) {}
         });
-        ap.addView(search);
+        til.addView(search, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.topMargin = dp(10);
+        ap.addView(til, sp);
+
         ListView lv = new ListView(this);
         lv.setDivider(null);
+        lv.setClipToPadding(false);
+        lv.addHeaderView(head, null, false);
         adapter = new Adapter();
         lv.setAdapter(adapter);
-        ap.addView(lv, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, 0, 1);
-        alp.topMargin = dp(10);
-        ap.setLayoutParams(alp);
-        root.addView(ap);
+        root.addView(lv, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
+        updHz();
 
         io.execute(() -> {
             Ctl.ensurePerm(this);
@@ -203,6 +277,7 @@ public class MainActivity extends Activity {
             Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
             List<String[]> l = new ArrayList<>();
             Set<String> seen = new LinkedHashSet<>();
+            Set<String> g = new HashSet<>();
             for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
                 String p = ri.activityInfo.packageName;
                 if (seen.add(p)) {
@@ -210,6 +285,8 @@ public class MainActivity extends Activity {
                     l.add(new String[]{p, lb});
                     labels.put(p, lb);
                     try { icons.put(p, ri.loadIcon(pm)); } catch (Throwable ignored) {}
+                    ApplicationInfo ai = ri.activityInfo.applicationInfo;
+                    if (ai != null && (ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0)) g.add(p);
                 }
             }
             Set<String> s = Ctl.apps(this);
@@ -218,9 +295,10 @@ public class MainActivity extends Activity {
                 return a != c2 ? (a ? -1 : 1) : x[1].compareToIgnoreCase(y[1]);
             });
             String m = Ctl.mode(this);
-            ui.post(() -> { all.addAll(l); sel = new LinkedHashSet<>(s); cur = m;
+            int h = Ctl.hz(this);
+            ui.post(() -> { all.addAll(l); games.addAll(g); sel = new LinkedHashSet<>(s); cur = m; hz = h;
                 if (!m.equals(Cfg.STOCK)) last = m;
-                filter(); render(); });
+                slider.setValue(hz); updHz(); filter(); render(); });
         });
     }
 
@@ -230,54 +308,68 @@ public class MainActivity extends Activity {
         adapter.notifyDataSetChanged();
     }
 
+    private void updHz() {
+        int e = Cfg.eff(hz);
+        hzText.setText(hz + " Гц");
+        String t = e >= 200 ? "→ разгон панели до 200 Гц (регистр DDIC)" : "→ режим панели " + e + " Гц" + (e != hz ? " (ближайший)" : "");
+        if (hz < 60) t += "\nНиже 60 Гц панель не опускается";
+        hzSub.setText(t);
+    }
+
     private void pick(String m) {
         last = m;
         pr.edit().putString("last", m).apply();
         if (!cur.equals(Cfg.STOCK) && !cur.equals(m)) apply(m); else render();
     }
 
-    private void apply(final String m) {
+    private void apply(final String m) { run(m, sel, hz); }
+
+    /** Применить конфигурацию (режим, приложения, частота); UI обновляется только по результату. */
+    private void run(final String m, final Set<String> next, final int h) {
         if (busy) return;
         busy = true; render();
         io.execute(() -> {
-            Ctl.Res r = Ctl.apply(this, m, sel);
+            Ctl.setHz(this, h);
+            Ctl.Res r = Ctl.apply(this, m, next);
             ui.post(() -> {
                 busy = false; lastOk = r.ok; lastMsg = r.msg;
                 cur = r.ok ? m : Ctl.mode(this);
                 if (r.ok && !m.equals(Cfg.STOCK)) { last = m; pr.edit().putString("last", m).apply(); }
+                sel = new LinkedHashSet<>(Ctl.apps(this));
                 render();
             });
         });
     }
 
-    private void toggle(final String pkg, final boolean on) {
-        final Set<String> next = new LinkedHashSet<>(sel);
-        if (on) next.add(pkg); else next.remove(pkg);
+    private void setSel(Set<String> next) {
+        if (busy) return;
         sel = next; render();
         if (cur.equals(Cfg.STOCK)) { io.execute(() -> Ctl.saveApps(this, next)); return; }
-        if (busy) return;
-        busy = true; render();
-        io.execute(() -> {
-            Ctl.Res r = Ctl.apply(this, cur, next);
-            ui.post(() -> {
-                busy = false; lastOk = r.ok; lastMsg = r.msg;
-                if (!r.ok) sel = new LinkedHashSet<>(Ctl.apps(this));
-                adapter.notifyDataSetChanged(); render();
-            });
-        });
+        run(cur, next, hz);
+    }
+
+    private void commitHz() {
+        final int h = hz;
+        if (cur.equals(Cfg.STOCK)) { io.execute(() -> Ctl.setHz(this, h)); return; }
+        run(cur, sel, h);
     }
 
     private void render() {
         boolean run = !cur.equals(Cfg.STOCK);
         Ctl.Status st = Ctl.status(this);
-        int pc = busy ? cWarn : (!lastOk ? cErr : (run ? cOk : 0xFF7A808A));
-        pill.setText(busy ? "ПРИМЕНЯЮ…" : (!lastOk ? "ОШИБКА" : (run ? "РАБОТАЕТ" : "ОСТАНОВЛЕНО")));
-        pill.setBackground(rr(pc, 20));
-        prog.setVisibility(busy ? View.VISIBLE : View.GONE);
+        boolean f185 = last.equals(Cfg.F185);
+        int pbg, pfg;
+        String pt;
+        if (busy) { pbg = cTerC; pfg = cOnTerC; pt = "ПРИМЕНЯЮ…"; }
+        else if (!lastOk) { pbg = cErrC; pfg = cOnErrC; pt = "ОШИБКА"; }
+        else if (run) { pbg = cPrimC; pfg = cOnPrimC; pt = "РАБОТАЕТ"; }
+        else { pbg = cHigh; pfg = cOnVar; pt = "ОСТАНОВЛЕНО"; }
+        pill.setText(pt); pill.setTextColor(pfg); pill.setBackground(rr(pbg, 20));
+        prog.setVisibility(busy ? View.VISIBLE : View.INVISIBLE);
 
         StringBuilder sb = new StringBuilder();
         if (run) {
-            sb.append("Режим: ").append(cur.equals(Cfg.F185) ? "185 Гц везде" : "200 Гц по приложениям").append('\n');
+            sb.append("Режим: ").append(cur.equals(Cfg.F185) ? "185 Гц везде" : "по приложениям, цель " + Cfg.eff(hz) + " Гц").append('\n');
             if (st.ts > 0 && st.idx > 0) {
                 String fg = labels.containsKey(st.fg) ? labels.get(st.fg) : st.fg;
                 sb.append("Сейчас: ").append(fg).append(" → ").append(st.idx).append(" Гц\n");
@@ -294,15 +386,16 @@ public class MainActivity extends Activity {
         status.setText(sb.toString());
 
         startBtn.setText(run ? "■  СТОП — вернуть стандарт" : "▶  СТАРТ");
-        startBtn.setBackground(rr(run ? cErr : cAccent, 14));
-        startBtn.setEnabled(!busy); startBtn.setAlpha(busy ? 0.5f : 1f);
-        boolean s185 = last.equals(Cfg.F185);
-        seg185.setBackground(s185 ? rr(cAccent, 12) : rr(0, 12));
-        seg185.setTextColor(s185 ? 0xFFFFFFFF : cText);
-        seg200.setBackground(!s185 ? rr(cAccent, 12) : rr(0, 12));
-        seg200.setTextColor(!s185 ? 0xFFFFFFFF : cText);
-        seg185.setEnabled(!busy); seg200.setEnabled(!busy);
-        counter.setText("выбрано: " + sel.size());
+        startBtn.setBackgroundTintList(ColorStateList.valueOf(run ? cErr : cPrim));
+        startBtn.setTextColor(run ? cOnErr : cOnPrim);
+        startBtn.setEnabled(!busy);
+        int want = f185 ? b185.getId() : b200.getId();
+        if (grp.getCheckedButtonId() != want) { syncing = true; grp.check(want); syncing = false; }
+        b185.setEnabled(!busy); b200.setEnabled(!busy);
+        hzCard.setVisibility(f185 ? View.GONE : View.VISIBLE);
+        slider.setEnabled(!busy);
+        for (MaterialButton b : new MaterialButton[]{bAll, bNone, bGames}) b.setEnabled(!busy);
+        counter.setText("выбрано " + sel.size() + " из " + all.size());
         adapter.notifyDataSetChanged();
     }
 
@@ -322,35 +415,39 @@ public class MainActivity extends Activity {
         public Object getItem(int i) { return shown.get(i); }
         public long getItemId(int i) { return i; }
         public View getView(int i, View v, ViewGroup g) {
-            LinearLayout row; ImageView ic; TextView t1, t2; Switch sw;
+            LinearLayout row; ImageView ic; TextView t1, t2; MaterialSwitch sw;
             if (v == null) {
                 row = new LinearLayout(MainActivity.this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, dp(7), 0, dp(7));
+                row.setPadding(dp(8), dp(8), dp(8), dp(8));
                 ic = new ImageView(MainActivity.this);
-                row.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
-                LinearLayout col = new LinearLayout(MainActivity.this);
-                col.setOrientation(LinearLayout.VERTICAL);
-                t1 = tv("", 14, cText, true); t1.setSingleLine();
-                t2 = tv("", 10, cSub, false); t2.setSingleLine();
-                col.addView(t1); col.addView(t2);
+                row.addView(ic, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                LinearLayout colm = new LinearLayout(MainActivity.this);
+                colm.setOrientation(LinearLayout.VERTICAL);
+                t1 = tv("", 15, cOn, false); t1.setSingleLine();
+                t2 = tv("", 11, cOnVar, false); t2.setSingleLine();
+                colm.addView(t1); colm.addView(t2);
                 LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
-                cp.leftMargin = dp(12);
-                row.addView(col, cp);
-                sw = new Switch(MainActivity.this);
+                cp.leftMargin = dp(14);
+                row.addView(colm, cp);
+                sw = new MaterialSwitch(MainActivity.this);
                 row.addView(sw);
                 row.setTag(new Object[]{ic, t1, t2, sw});
             } else row = (LinearLayout) v;
             Object[] h = (Object[]) row.getTag();
-            ic = (ImageView) h[0]; t1 = (TextView) h[1]; t2 = (TextView) h[2]; sw = (Switch) h[3];
+            ic = (ImageView) h[0]; t1 = (TextView) h[1]; t2 = (TextView) h[2]; sw = (MaterialSwitch) h[3];
             final String[] a = shown.get(i);
-            final Switch fsw = sw;
+            final MaterialSwitch fsw = sw;
             ic.setImageDrawable(icons.get(a[0]));
             t1.setText(a[1]); t2.setText(a[0]);
             sw.setOnCheckedChangeListener(null);
             sw.setChecked(sel.contains(a[0]));
             sw.setEnabled(!busy);
-            sw.setOnCheckedChangeListener((c, on) -> toggle(a[0], on));
+            sw.setOnCheckedChangeListener((c, on) -> {
+                Set<String> n = new LinkedHashSet<>(sel);
+                if (on) n.add(a[0]); else n.remove(a[0]);
+                setSel(n);
+            });
             row.setOnClickListener(x -> { if (!busy) fsw.toggle(); });
             return row;
         }

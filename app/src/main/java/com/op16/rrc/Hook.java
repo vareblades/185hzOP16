@@ -68,7 +68,7 @@ public class Hook implements IXposedHookLoadPackage {
     }
 
     /** id режима с максимальной частотой при том же разрешении, что у текущего режима дисплея. */
-    private static int maxModeId(Object di) throws Exception {
+    private static int modeFor(Object di, int want) throws Exception {
         Object[] modes = (Object[]) di.getClass().getField("supportedModes").get(di);
         int curId = di.getClass().getField("modeId").getInt(di);
         android.view.Display.Mode cur = null;
@@ -77,7 +77,7 @@ public class Hook implements IXposedHookLoadPackage {
         android.view.Display.Mode best = cur;
         for (Object o : modes) {
             android.view.Display.Mode x = (android.view.Display.Mode) o;
-            if (x.getPhysicalWidth() == cur.getPhysicalWidth() && x.getPhysicalHeight() == cur.getPhysicalHeight() && x.getRefreshRate() > best.getRefreshRate()) best = x;
+            if (x.getPhysicalWidth() == cur.getPhysicalWidth() && x.getPhysicalHeight() == cur.getPhysicalHeight() && Math.abs(x.getRefreshRate() - want) < Math.abs(best.getRefreshRate() - want)) best = x;
         }
         return best.getModeId();
     }
@@ -112,7 +112,7 @@ public class Hook implements IXposedHookLoadPackage {
                 try {
                     if (!Engine.allow(Engine.fgPkg()) || m.args.length < 2 || !(m.getResult() instanceof Integer)) return;
                     if (((Integer) m.getResult()) <= 0) return;      // приложение режим не просило — не трогаем
-                    int best = maxModeId(m.args[1]);
+                    int best = modeFor(m.args[1], Engine.modeHz());
                     if (best > 0) m.setResult(best);
                 } catch (Throwable ignored) {}
             }

@@ -84,6 +84,12 @@ final class Ctl {
         return s;
     }
 
+    static int hz(Context c) {
+        try { return Math.max(30, Math.min(200, Integer.parseInt(get(c, Cfg.K_HZ, "200")))); } catch (Throwable t) { return 200; }
+    }
+
+    static void setHz(Context c, int hz) { put(c, Cfg.K_HZ, Integer.toString(hz)); }
+
     static String mode(Context c) { return get(c, Cfg.K_MODE, Cfg.STOCK); }
 
     static Status status(Context c) {
