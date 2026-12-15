@@ -365,18 +365,58 @@ public class MainActivity extends Activity {
         return Cfg.MODES.length - 1;
     }
 
+    /** Диалог исключений: выбранные сверху, подсвечены, с галочкой и счётчиком. */
     private void showKeep() {
         if (all.isEmpty()) return;
-        final String[] names = new String[all.size()];
-        final boolean[] chk = new boolean[all.size()];
-        for (int i = 0; i < names.length; i++) { names[i] = all.get(i)[1]; chk[i] = keep.contains(all.get(i)[0]); }
+        final Set<String> work = new LinkedHashSet<>(keep);
+        final List<String[]> items = new ArrayList<>(all);
+        Collections.sort(items, (x, y) -> {
+            boolean p = work.contains(x[0]), q = work.contains(y[0]);
+            return p != q ? (p ? -1 : 1) : x[1].compareToIgnoreCase(y[1]);
+        });
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(8), dp(20), dp(8), 0);
+        final TextView ttl = tv("", 18, cOn, false);
+        ttl.setPadding(dp(16), 0, dp(16), dp(10));
+        box.addView(ttl);
+        final Runnable upd = () -> ttl.setText("Не закрывать в фоне · выбрано " + work.size());
+        upd.run();
+        ListView dl = new ListView(this);
+        dl.setDivider(null);
+        final BaseAdapter ad = new BaseAdapter() {
+            public int getCount() { return items.size(); }
+            public Object getItem(int i) { return items.get(i); }
+            public long getItemId(int i) { return i; }
+            public View getView(int i, View v, ViewGroup g) {
+                final String[] a = items.get(i);
+                boolean on = work.contains(a[0]);
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(8), dp(12), dp(8));
+                if (on) row.setBackground(rr(cPrimC, 16));
+                ImageView ic = new ImageView(MainActivity.this);
+                ic.setImageDrawable(icons.get(a[0]));
+                row.addView(ic, new LinearLayout.LayoutParams(dp(36), dp(36)));
+                TextView t = tv(a[1], 15, on ? cOnPrimC : cOn, on);
+                t.setSingleLine();
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+                tp.leftMargin = dp(12);
+                row.addView(t, tp);
+                com.google.android.material.checkbox.MaterialCheckBox cb = new com.google.android.material.checkbox.MaterialCheckBox(MainActivity.this);
+                cb.setChecked(on); cb.setClickable(false); cb.setFocusable(false);
+                row.addView(cb);
+                row.setOnClickListener(x -> { if (!work.remove(a[0])) work.add(a[0]); upd.run(); notifyDataSetChanged(); });
+                return row;
+            }
+        };
+        dl.setAdapter(ad);
+        box.addView(dl, new LinearLayout.LayoutParams(-1, getResources().getDisplayMetrics().heightPixels * 55 / 100));
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Не закрывать в фоне")
-            .setMultiChoiceItems(names, chk, (d, i, b) -> chk[i] = b)
+            .setView(box)
             .setPositiveButton("Готово", (d, w) -> {
-                Set<String> n = new LinkedHashSet<>();
-                for (int i = 0; i < chk.length; i++) if (chk[i]) n.add(all.get(i)[0]);
-                keep = n;
+                keep = new LinkedHashSet<>(work);
+                final Set<String> n = keep;
                 io.execute(() -> Ctl.saveKeep(this, n));
                 render();
             })
