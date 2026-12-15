@@ -91,6 +91,14 @@ final class Engine {
         } catch (Throwable t) { return "очистка фона не удалась: " + t; }
     }
 
+    private static void toast(final String t) {
+        try {
+            new Handler(android.os.Looper.getMainLooper()).post(() -> {
+                try { android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+            });
+        } catch (Throwable ignored) {}
+    }
+
     static volatile int effHz = 200;
     /** Целевая частота для окна выбранного приложения: 999 = максимум панели (185/200), иначе ближайший режим. */
     static int modeHz() { return Cfg.F185.equals(curMode) || effHz >= 200 ? 999 : effHz; }
@@ -277,7 +285,7 @@ final class Engine {
             String ks = sec(Cfg.K_KEEP);
             keep = new HashSet<>(Arrays.asList((ks == null ? "" : ks).split(",")));
             if (selFg && "1".equals(sec(Cfg.K_OPT))) {
-                if (!fg.equals(lastOptPkg)) { lastOptPkg = fg; optNote = optimize(); }
+                if (!fg.equals(lastOptPkg)) { lastOptPkg = fg; optNote = optimize(); toast(optNote.replace("очистка фона: з", "З")); }
                 if (!optNote.isEmpty()) note = note.isEmpty() ? optNote : note + "; " + optNote;
             } else { lastOptPkg = ""; optNote = ""; }
         }
