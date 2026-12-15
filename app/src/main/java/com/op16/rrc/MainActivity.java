@@ -326,8 +326,8 @@ public class MainActivity extends Activity {
             String m = Ctl.mode(this);
             int h = Cfg.eff(Ctl.hz(this));
             boolean o = "1".equals(Ctl.get(this, Cfg.K_OPT, "0"));
-            Set<String> kp = Ctl.keep(this);
-            ui.post(() -> { all.addAll(l); games.addAll(g); sel = new LinkedHashSet<>(s); cur = m; hz = h; optOn = o; keep = kp;
+            Set<String> kk = Ctl.keep(this);
+            ui.post(() -> { all.addAll(l); games.addAll(g); sel = new LinkedHashSet<>(s); cur = m; hz = h; optOn = o; keep = kk;
                 if (!m.equals(Cfg.STOCK)) last = m;
                 slider.setValue(idxOf(hz)); updHz(); filter(); render(); });
         });
