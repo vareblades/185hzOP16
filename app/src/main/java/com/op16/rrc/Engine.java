@@ -99,6 +99,7 @@ final class Engine {
         } catch (Throwable ignored) {}
     }
 
+    private static boolean briLocked;
     static volatile int effHz = 200;
     /** Целевая частота для окна выбранного приложения: 999 = максимум панели (185/200), иначе ближайший режим. */
     static int modeHz() { return Cfg.F185.equals(curMode) || effHz >= 200 ? 999 : effHz; }
@@ -123,7 +124,7 @@ final class Engine {
                 @Override public void onChange(boolean s) { recompute(0); }
                 @Override public void onChange(boolean s, Uri u) { recompute(0); }
             };
-            for (String k : new String[]{Cfg.K_MODE, Cfg.K_APPS, Cfg.K_SEQ, Cfg.K_HZ, Cfg.K_OPT, Cfg.K_KEEP})
+            for (String k : new String[]{Cfg.K_MODE, Cfg.K_APPS, Cfg.K_SEQ, Cfg.K_HZ, Cfg.K_OPT, Cfg.K_KEEP, Cfg.K_BRI})
                 cr.registerContentObserver(Settings.Secure.getUriFor(k), false, o);
             IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
             f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -261,6 +262,22 @@ final class Engine {
         Set<String> apps = new HashSet<>(Arrays.asList((appsS == null ? "" : appsS).split(",")));
         String seq = sec(Cfg.K_SEQ);
         if (seq == null) seq = "0";
+        {   // автояркость: выключаем в выбранном приложении, возвращаем прежний режим при выходе / остановке
+            boolean inSel = Cfg.APP200.equals(mode) && apps.contains(fg) && "1".equals(sec(Cfg.K_BRI));
+            String sv = sec(Cfg.K_BRISAVE);
+            if (!briLocked && sv != null && !inSel) { put(false, "screen_brightness_mode", sv); put(true, Cfg.K_BRISAVE, null); }   // остался с прошлого запуска
+            if (inSel && !briLocked) {
+                String c0 = sys("screen_brightness_mode");
+                if (sv == null) put(true, Cfg.K_BRISAVE, c0 == null ? "1" : c0);
+                put(false, "screen_brightness_mode", "0");
+                briLocked = true;
+            } else if (!inSel && briLocked) {
+                String b = sec(Cfg.K_BRISAVE);
+                put(false, "screen_brightness_mode", b == null ? "1" : b);
+                put(true, Cfg.K_BRISAVE, null);
+                briLocked = false;
+            }
+        }
         int ddic, target = -1;
         String note = "";
         if (Cfg.STOCK.equals(mode)) {

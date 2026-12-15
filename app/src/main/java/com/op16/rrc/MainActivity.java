@@ -70,7 +70,8 @@ public class MainActivity extends Activity {
     private MaterialCardView hzCard;
     private com.google.android.material.materialswitch.MaterialSwitch optSw;
     private MaterialButton bKeep;
-    private boolean optOn, pendingApply;
+    private com.google.android.material.materialswitch.MaterialSwitch briSw;
+    private boolean optOn, briOn, pendingApply;
     private Set<String> keep = new LinkedHashSet<>();
     private final Runnable auto = this::commitHz;
     private Adapter adapter;
@@ -256,6 +257,25 @@ public class MainActivity extends Activity {
         kp.topMargin = dp(10);
         oc.addView(bKeep, kp);
 
+        // --- для игр
+        LinearLayout gc = card(head, null);
+        gc.addView(tv("Для игр", 14, cOnVar, true));
+        LinearLayout grow = new LinearLayout(this);
+        grow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout gtx = new LinearLayout(this);
+        gtx.setOrientation(LinearLayout.VERTICAL);
+        gtx.addView(tv("Заблокировать автояркость", 15, cOn, false));
+        gtx.addView(tv("В выбранных приложениях яркость не меняется сама; после выхода автояркость возвращается как была.", 11, cOnVar, false));
+        grow.addView(gtx, new LinearLayout.LayoutParams(0, -2, 1));
+        briSw = new com.google.android.material.materialswitch.MaterialSwitch(this);
+        briSw.setOnCheckedChangeListener((c, on) -> {
+            if (syncing) return;
+            briOn = on;
+            io.execute(() -> Ctl.put(this, Cfg.K_BRI, on ? "1" : "0"));
+        });
+        grow.addView(briSw);
+        gc.addView(grow);
+
         // --- приложения: заголовок списка
         LinearLayout ap = card(head, null);
         LinearLayout hd = new LinearLayout(this);
@@ -327,7 +347,7 @@ public class MainActivity extends Activity {
             int h = Cfg.eff(Ctl.hz(this));
             boolean o = "1".equals(Ctl.get(this, Cfg.K_OPT, "0"));
             Set<String> kk = Ctl.keep(this);
-            ui.post(() -> { all.addAll(l); games.addAll(g); sel = new LinkedHashSet<>(s); cur = m; hz = h; optOn = o; keep = kk;
+            ui.post(() -> { all.addAll(l); games.addAll(g); sel = new LinkedHashSet<>(s); cur = m; hz = h; optOn = o; keep = kk; briOn = "1".equals(Ctl.get(this, Cfg.K_BRI, "0"));
                 if (!m.equals(Cfg.STOCK)) last = m;
                 slider.setValue(idxOf(hz)); updHz(); filter(); render(); });
         });
@@ -449,6 +469,7 @@ public class MainActivity extends Activity {
         hzCard.setVisibility(f185 ? View.GONE : View.VISIBLE);
         slider.setEnabled(!busy);
         if (optSw.isChecked() != optOn) { syncing = true; optSw.setChecked(optOn); syncing = false; }
+        if (briSw.isChecked() != briOn) { syncing = true; briSw.setChecked(briOn); syncing = false; }
         bKeep.setText("Исключения (" + keep.size() + ")");
         for (MaterialButton b : new MaterialButton[]{bAll, bNone, bGames}) b.setEnabled(!busy);
         counter.setText("выбрано " + sel.size() + " из " + all.size());

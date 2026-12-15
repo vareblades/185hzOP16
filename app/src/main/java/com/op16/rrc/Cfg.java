@@ -11,6 +11,8 @@ final class Cfg {
 
     static final String K_OPT = "op16rrc_opt";       // 1 = чистить фон при входе в выбранное приложение
     static final String K_KEEP = "op16rrc_keep";     // исключения: пакеты, которые не закрываем
+    static final String K_BRI = "op16rrc_bri";       // 1 = в выбранных приложениях отключать автояркость
+    static final String K_BRISAVE = "op16rrc_brisave"; // прежний режим яркости, пока автояркость заблокирована
     static final String K_HZ = "op16rrc_hz";         // целевая частота в выбранных приложениях, 30..200
 
     /** Реальные режимы панели: 30 Гц и промежуточные значения невозможны — берётся ближайший (при равенстве — больший). */
