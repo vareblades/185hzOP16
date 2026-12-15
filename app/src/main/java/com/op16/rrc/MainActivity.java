@@ -176,21 +176,16 @@ public class MainActivity extends Activity {
         startBtn.setAllCaps(false); startBtn.setTextSize(16);
         startBtn.setOnClickListener(v -> apply(cur.equals(Cfg.STOCK) ? last : Cfg.STOCK));
         st.addView(startBtn, new LinearLayout.LayoutParams(-1, dp(56)));
-        LinearLayout tools = new LinearLayout(this);
-        bChk = tonal("Проверка"); bDump = tonal("Дамп");
-        bChk.setOnClickListener(v -> { diag.setVisibility(View.VISIBLE); diag.setText("Проверка…");
-            io.execute(() -> { String d = Ctl.dumpsys(); ui.post(() -> diag.setText(d)); }); });
-        bDump.setOnClickListener(v -> io.execute(() -> { String d = Ctl.dump(); ui.post(() -> { diag.setVisibility(View.VISIBLE); diag.setText(d); }); }));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, dp(48), 1);
-        tp.topMargin = dp(8); tp.rightMargin = dp(4);
-        LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(0, dp(48), 1);
-        tp2.topMargin = dp(8); tp2.leftMargin = dp(4);
-        tools.addView(bChk, tp); tools.addView(bDump, tp2);
-        st.addView(tools);
+        bChk = tonal("Экспорт логов");
+        bChk.setOnClickListener(v -> { diag.setVisibility(View.VISIBLE); diag.setText("Собираю логи…");
+            io.execute(() -> { String d = Ctl.exportLogs(this); ui.post(() -> diag.setText(d)); }); });
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(48));
+        tp.topMargin = dp(8);
+        st.addView(bChk, tp);
         diag = tv("", 10, cOnVar, false);
         diag.setTypeface(Typeface.MONOSPACE);
         diag.setVisibility(View.GONE);
-        diag.setMaxLines(12);
+        diag.setMaxLines(4);
         st.addView(diag);
 
         // --- режим

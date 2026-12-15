@@ -192,6 +192,34 @@ final class Ctl {
 
     static List<String> list(Set<String> s) { return new ArrayList<>(s); }
 
+    /** Собирает логи приложения и модуля в Download/rrc_logs.txt. */
+    static String exportLogs(Context c) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            String ver = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+            sb.append("Refresh Rate Controller ").append(ver).append('\n');
+        } catch (Throwable ignored) {}
+        sb.append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append(' ').append(android.os.Build.DISPLAY)
+          .append(" / Android ").append(android.os.Build.VERSION.RELEASE).append("\n\n");
+        sb.append("== Настройки ==\nmode=").append(mode(c)).append("\nhz=").append(hz(c))
+          .append("\napps=").append(get(c, Cfg.K_APPS, "")).append("\nopt=").append(get(c, Cfg.K_OPT, "0"))
+          .append("\nkeep=").append(get(c, Cfg.K_KEEP, "")).append("\nbri=").append(get(c, Cfg.K_BRI, "0"))
+          .append("\nstatus=").append(get(c, Cfg.K_STATUS, "")).append("\n\n");
+        sb.append("== Дисплей ==\n").append(displayInfo(c)).append('\n').append(dumpsys()).append("\n\n");
+        String[][] f = {{"trace", "cat /data/system/op16rrc_trace.txt"}, {"reload", "cat /data/system/op16rrc_reload.txt"},
+                {"logcat (RRC/LSPosed/ошибки)", "logcat -d -t 1500 | grep -iE 'RRC|op16rrc|LSPosed|AndroidRuntime|FATAL'"}};
+        for (String[] x : f) {
+            String o = suOut(x[1], 15000);
+            sb.append("== ").append(x[0]).append(" ==\n").append(o == null ? "(недоступно)" : o).append('\n');
+        }
+        try {
+            java.io.File t = new java.io.File(c.getCacheDir(), "rrc_logs.txt");
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(t)) { o.write(sb.toString().getBytes("UTF-8")); }
+            if (su("cp " + t.getAbsolutePath() + " /sdcard/Download/rrc_logs.txt")) return "Логи сохранены: Download/rrc_logs.txt";
+            return "Не удалось скопировать в Download (нет root?).";
+        } catch (Throwable e) { return "Экспорт не удался: " + e; }
+    }
+
     static String dump() {
         boolean ok = su("cp /data/system/op16rrc_dump.txt /sdcard/Download/rrc_dump.txt; cp /data/system/op16rrc_reload.txt /sdcard/Download/rrc_reload.txt; cp /data/system/op16rrc_trace.txt /sdcard/Download/rrc_trace.txt");
         return ok ? "Дамп классов ColorOS сохранён: Download/rrc_dump.txt и rrc_reload.txt, rrc_trace.txt (пришлите trace)." : "Дампа нет: модуль ещё не создал его (перезагрузка после установки).";

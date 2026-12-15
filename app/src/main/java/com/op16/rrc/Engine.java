@@ -87,6 +87,7 @@ final class Engine {
                     done.add(pk);
                 }
             }
+            optCnt = done.size();
             return "очистка фона: закрыто приложений " + done.size();
         } catch (Throwable t) { return "очистка фона не удалась: " + t; }
     }
@@ -100,6 +101,8 @@ final class Engine {
     }
 
     private static boolean briLocked;
+    private static String lastToastPkg = "";
+    private static volatile int optCnt;
     static volatile int effHz = 200;
     /** Целевая частота для окна выбранного приложения: 999 = максимум панели (185/200), иначе ближайший режим. */
     static int modeHz() { return Cfg.F185.equals(curMode) || effHz >= 200 ? 999 : effHz; }
@@ -283,7 +286,7 @@ final class Engine {
         if (Cfg.STOCK.equals(mode)) {
             ddic = Ddic.set(false);
             wantNow = false;
-            lastOptPkg = ""; optNote = "";
+            lastOptPkg = ""; optNote = ""; lastToastPkg = "";
             if (ddic == 0) put(true, Cfg.K_D8, null); else note = "DDIC не откатился: " + Ddic.err;
         } else {
             int hv = 200;
@@ -302,9 +305,15 @@ final class Engine {
             String ks = sec(Cfg.K_KEEP);
             keep = new HashSet<>(Arrays.asList((ks == null ? "" : ks).split(",")));
             if (selFg && "1".equals(sec(Cfg.K_OPT))) {
-                if (!fg.equals(lastOptPkg)) { lastOptPkg = fg; optNote = optimize(); toast(optNote.replace("очистка фона: з", "З")); }
+                if (!fg.equals(lastOptPkg)) { lastOptPkg = fg; optNote = optimize(); }
                 if (!optNote.isEmpty()) note = note.isEmpty() ? optNote : note + "; " + optNote;
             } else { lastOptPkg = ""; optNote = ""; }
+            if (selFg) {
+                if (!fg.equals(lastToastPkg)) {
+                    lastToastPkg = fg;
+                    toast("Частота " + (want200 && ddic == 1 ? 200 : target) + " Гц" + ("1".equals(sec(Cfg.K_OPT)) ? " · закрыто приложений: " + optCnt : ""));
+                }
+            } else lastToastPkg = "";
         }
         curMode = mode; curApps = apps; lastDdic = ddic;
         int tbl = 0;
