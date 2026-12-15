@@ -84,6 +84,18 @@ final class Ctl {
         return s;
     }
 
+    static Set<String> keep(Context c) {
+        Set<String> s = new LinkedHashSet<>();
+        for (String a : get(c, Cfg.K_KEEP, "").split(",")) if (!a.isEmpty()) s.add(a);
+        return s;
+    }
+
+    static boolean saveKeep(Context c, Collection<String> apps) {
+        StringBuilder a = new StringBuilder();
+        for (String s : apps) { if (a.length() > 0) a.append(','); a.append(s); }
+        return put(c, Cfg.K_KEEP, a.toString());
+    }
+
     static int hz(Context c) {
         try { return Math.max(30, Math.min(200, Integer.parseInt(get(c, Cfg.K_HZ, "200")))); } catch (Throwable t) { return 200; }
     }

@@ -62,6 +62,35 @@ final class Engine {
     static boolean allow(String pkg) {
         return Cfg.F185.equals(curMode) || (Cfg.APP200.equals(curMode) && pkg != null && curApps.contains(pkg));
     }
+    private static volatile Set<String> keep = new HashSet<>();
+    private static String lastOptPkg = "";
+    private static volatile String optNote = "";
+
+    /** Закрывает фоновые процессы обычных (не системных) приложений, как это делает система при нехватке памяти.
+     *  Не трогает: игру, клавиатуру, системные приложения, исключения, процессы с foreground-службами (музыка, навигация). */
+    private static String optimize() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            android.content.pm.PackageManager pm = ctx.getPackageManager();
+            String ime = Settings.Secure.getString(cr, "default_input_method");
+            String imePkg = ime == null ? "" : ime.split("/")[0];
+            Set<String> done = new HashSet<>();
+            for (android.app.ActivityManager.RunningAppProcessInfo p : am.getRunningAppProcesses()) {
+                if (p.importance < android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE || p.pkgList == null) continue;
+                for (String pk : p.pkgList) {
+                    if (pk.equals(fg) || pk.equals("com.op16.rrc") || pk.equals(imePkg) || keep.contains(pk) || done.contains(pk)) continue;
+                    try {
+                        android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(pk, 0);
+                        if ((ai.flags & (android.content.pm.ApplicationInfo.FLAG_SYSTEM | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) continue;
+                    } catch (Throwable t) { continue; }
+                    am.killBackgroundProcesses(pk);
+                    done.add(pk);
+                }
+            }
+            return "очистка фона: закрыто приложений " + done.size();
+        } catch (Throwable t) { return "очистка фона не удалась: " + t; }
+    }
+
     static volatile int effHz = 200;
     /** Целевая частота для окна выбранного приложения: 999 = максимум панели (185/200), иначе ближайший режим. */
     static int modeHz() { return Cfg.F185.equals(curMode) || effHz >= 200 ? 999 : effHz; }
@@ -86,7 +115,7 @@ final class Engine {
                 @Override public void onChange(boolean s) { recompute(0); }
                 @Override public void onChange(boolean s, Uri u) { recompute(0); }
             };
-            for (String k : new String[]{Cfg.K_MODE, Cfg.K_APPS, Cfg.K_SEQ, Cfg.K_HZ})
+            for (String k : new String[]{Cfg.K_MODE, Cfg.K_APPS, Cfg.K_SEQ, Cfg.K_HZ, Cfg.K_OPT, Cfg.K_KEEP})
                 cr.registerContentObserver(Settings.Secure.getUriFor(k), false, o);
             IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
             f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -229,6 +258,7 @@ final class Engine {
         if (Cfg.STOCK.equals(mode)) {
             ddic = Ddic.set(false);
             wantNow = false;
+            lastOptPkg = ""; optNote = "";
             if (ddic == 0) put(true, Cfg.K_D8, null); else note = "DDIC не откатился: " + Ddic.err;
         } else {
             int hv = 200;
@@ -244,6 +274,12 @@ final class Engine {
             if (Ddic.orig != null) put(true, Cfg.K_D8, Ddic.orig); else if (!want200) put(true, Cfg.K_D8, null);
             if (!want200 && ddic == -2 && Ddic.orig != null) recompute(2000);   // панель не была готова вернуть D8 — повторить
             if (want200 && ddic != 1) note = "200 Гц не включён (будет 185): " + Ddic.err;
+            String ks = sec(Cfg.K_KEEP);
+            keep = new HashSet<>(Arrays.asList((ks == null ? "" : ks).split(",")));
+            if (selFg && "1".equals(sec(Cfg.K_OPT))) {
+                if (!fg.equals(lastOptPkg)) { lastOptPkg = fg; optNote = optimize(); }
+                if (!optNote.isEmpty()) note = note.isEmpty() ? optNote : note + "; " + optNote;
+            } else { lastOptPkg = ""; optNote = ""; }
         }
         curMode = mode; curApps = apps; lastDdic = ddic;
         int tbl = 0;

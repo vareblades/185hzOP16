@@ -68,6 +68,11 @@ public class MainActivity extends Activity {
     private MaterialButtonToggleGroup grp;
     private Slider slider;
     private MaterialCardView hzCard;
+    private com.google.android.material.materialswitch.MaterialSwitch optSw;
+    private MaterialButton bKeep;
+    private boolean optOn, pendingApply;
+    private Set<String> keep = new LinkedHashSet<>();
+    private final Runnable auto = this::commitHz;
     private Adapter adapter;
     private String query = "";
 
@@ -217,15 +222,39 @@ public class MainActivity extends Activity {
         hzSub = tv("", 12, cOnVar, false);
         hc.addView(hzSub);
         slider = new Slider(this);
-        slider.setValueFrom(30); slider.setValueTo(200); slider.setStepSize(1); slider.setValue(hz);
-        slider.setLabelFormatter(v -> ((int) v) + " Гц");
-        slider.addOnChangeListener((s, v, user) -> { hz = (int) v; updHz(); });
-        slider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
-            @Override public void onStartTrackingTouch(Slider s) {}
-            @Override public void onStopTrackingTouch(Slider s) { commitHz(); }
+        slider.setValueFrom(0); slider.setValueTo(Cfg.MODES.length - 1); slider.setStepSize(1); slider.setValue(idxOf(hz));
+        slider.setLabelFormatter(v -> Cfg.MODES[(int) v] + " Гц");
+        slider.addOnChangeListener((s, v, user) -> {
+            hz = Cfg.MODES[(int) v]; updHz();
+            if (user) { ui.removeCallbacks(auto); ui.postDelayed(auto, 450); }   // применить сразу, без перезапуска
         });
         hc.addView(slider, new LinearLayout.LayoutParams(-1, -2));
-        hc.addView(tv("Панель умеет только 60 / 90 / 120 / 165 / 185 Гц, выше 185 — разгон до 200 Гц. Промежуточные значения округляются до ближайшего режима.", 11, cOnVar, false));
+        hc.addView(tv("60 · 90 · 120 · 165 · 185 · 200", 12, cOnVar, false));
+        hc.addView(tv("Показаны только режимы, которые панель реально поддерживает. 200 Гц — разгон панели (DDIC) поверх 185 Гц.", 11, cOnVar, false));
+
+        // --- оптимизация
+        LinearLayout oc = card(head, null);
+        oc.addView(tv("Оптимизация", 14, cOnVar, true));
+        LinearLayout orow = new LinearLayout(this);
+        orow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout otx = new LinearLayout(this);
+        otx.setOrientation(LinearLayout.VERTICAL);
+        otx.addView(tv("Очищать фон при входе в игру", 15, cOn, false));
+        otx.addView(tv("Закрывает фоновые процессы обычных приложений (кроме исключений, системных и музыки/навигации). Нужные службы система поднимет сама.", 11, cOnVar, false));
+        orow.addView(otx, new LinearLayout.LayoutParams(0, -2, 1));
+        optSw = new com.google.android.material.materialswitch.MaterialSwitch(this);
+        optSw.setOnCheckedChangeListener((c, on) -> {
+            if (syncing) return;
+            optOn = on;
+            io.execute(() -> Ctl.put(this, Cfg.K_OPT, on ? "1" : "0"));
+        });
+        orow.addView(optSw);
+        oc.addView(orow);
+        bKeep = tonal("Исключения");
+        bKeep.setOnClickListener(v -> showKeep());
+        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(-1, dp(48));
+        kp.topMargin = dp(10);
+        oc.addView(bKeep, kp);
 
         // --- приложения: заголовок списка
         LinearLayout ap = card(head, null);
@@ -295,10 +324,12 @@ public class MainActivity extends Activity {
                 return a != c2 ? (a ? -1 : 1) : x[1].compareToIgnoreCase(y[1]);
             });
             String m = Ctl.mode(this);
-            int h = Ctl.hz(this);
-            ui.post(() -> { all.addAll(l); games.addAll(g); sel = new LinkedHashSet<>(s); cur = m; hz = h;
+            int h = Cfg.eff(Ctl.hz(this));
+            boolean o = "1".equals(Ctl.get(this, Cfg.K_OPT, "0"));
+            Set<String> kp = Ctl.keep(this);
+            ui.post(() -> { all.addAll(l); games.addAll(g); sel = new LinkedHashSet<>(s); cur = m; hz = h; optOn = o; keep = kp;
                 if (!m.equals(Cfg.STOCK)) last = m;
-                slider.setValue(hz); updHz(); filter(); render(); });
+                slider.setValue(idxOf(hz)); updHz(); filter(); render(); });
         });
     }
 
@@ -308,12 +339,33 @@ public class MainActivity extends Activity {
         adapter.notifyDataSetChanged();
     }
 
+    private int idxOf(int h) {
+        int e = Cfg.eff(h);
+        for (int i = 0; i < Cfg.MODES.length; i++) if (Cfg.MODES[i] == e) return i;
+        return Cfg.MODES.length - 1;
+    }
+
+    private void showKeep() {
+        if (all.isEmpty()) return;
+        final String[] names = new String[all.size()];
+        final boolean[] chk = new boolean[all.size()];
+        for (int i = 0; i < names.length; i++) { names[i] = all.get(i)[1]; chk[i] = keep.contains(all.get(i)[0]); }
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Не закрывать в фоне")
+            .setMultiChoiceItems(names, chk, (d, i, b) -> chk[i] = b)
+            .setPositiveButton("Готово", (d, w) -> {
+                Set<String> n = new LinkedHashSet<>();
+                for (int i = 0; i < chk.length; i++) if (chk[i]) n.add(all.get(i)[0]);
+                keep = n;
+                io.execute(() -> Ctl.saveKeep(this, n));
+                render();
+            })
+            .setNegativeButton("Отмена", null).show();
+    }
+
     private void updHz() {
-        int e = Cfg.eff(hz);
         hzText.setText(hz + " Гц");
-        String t = e >= 200 ? "→ разгон панели до 200 Гц (регистр DDIC)" : "→ режим панели " + e + " Гц" + (e != hz ? " (ближайший)" : "");
-        if (hz < 60) t += "\nНиже 60 Гц панель не опускается";
-        hzSub.setText(t);
+        hzSub.setText(hz >= 200 ? "разгон панели до 200 Гц (регистр DDIC)" : "режим панели " + hz + " Гц");
     }
 
     private void pick(String m) {
@@ -337,6 +389,7 @@ public class MainActivity extends Activity {
                 if (r.ok && !m.equals(Cfg.STOCK)) { last = m; pr.edit().putString("last", m).apply(); }
                 sel = new LinkedHashSet<>(Ctl.apps(this));
                 render();
+                if (pendingApply) { pendingApply = false; commitHz(); }
             });
         });
     }
@@ -350,6 +403,7 @@ public class MainActivity extends Activity {
 
     private void commitHz() {
         final int h = hz;
+        if (busy) { pendingApply = true; return; }
         if (cur.equals(Cfg.STOCK)) { io.execute(() -> Ctl.setHz(this, h)); return; }
         run(cur, sel, h);
     }
@@ -394,6 +448,8 @@ public class MainActivity extends Activity {
         b185.setEnabled(!busy); b200.setEnabled(!busy);
         hzCard.setVisibility(f185 ? View.GONE : View.VISIBLE);
         slider.setEnabled(!busy);
+        if (optSw.isChecked() != optOn) { syncing = true; optSw.setChecked(optOn); syncing = false; }
+        bKeep.setText("Исключения (" + keep.size() + ")");
         for (MaterialButton b : new MaterialButton[]{bAll, bNone, bGames}) b.setEnabled(!busy);
         counter.setText("выбрано " + sel.size() + " из " + all.size());
         adapter.notifyDataSetChanged();

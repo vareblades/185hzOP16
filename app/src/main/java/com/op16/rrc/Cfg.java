@@ -9,6 +9,8 @@ final class Cfg {
     static final String K_SNAP = "op16rrc_snap";     // снимок исходных настроек для отката
     static final String K_D8 = "op16rrc_d8orig";     // исходное значение регистра D8 (пока включён DDIC 200)
 
+    static final String K_OPT = "op16rrc_opt";       // 1 = чистить фон при входе в выбранное приложение
+    static final String K_KEEP = "op16rrc_keep";     // исключения: пакеты, которые не закрываем
     static final String K_HZ = "op16rrc_hz";         // целевая частота в выбранных приложениях, 30..200
 
     /** Реальные режимы панели: 30 Гц и промежуточные значения невозможны — берётся ближайший (при равенстве — больший). */
